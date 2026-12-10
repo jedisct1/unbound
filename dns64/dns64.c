@@ -41,6 +41,9 @@
 
 #include "config.h"
 #include "dns64/dns64.h"
+#ifdef CLIENT_SUBNET
+#include "services/mesh.h"
+#endif
 #include "services/cache/dns.h"
 #include "services/cache/rrset.h"
 #include "util/config_file.h"
@@ -533,6 +536,20 @@ generate_type_A_query(struct module_qstate* qstate, int id)
 		subq->curmod = id;
 		subq->ext_state[id] = module_state_initial;
 		subq->minfo[id] = NULL;
+#ifdef CLIENT_SUBNET
+		/* Pass the client address to the subquery so that the
+		 * subnetcache module can derive an EDNS client subnet
+		 * option for it.  Without this the A query is sent
+		 * without subnet information; the answer then reflects
+		 * the resolver's own address, is cached in the global
+		 * cache and poisons later answers and dns64 synthesis
+		 * for clients from other subnets. */
+		if(qstate->mesh_info && qstate->mesh_info->reply_list)
+			subq->client_addr = qstate->mesh_info->
+				reply_list->query_reply.client_addr;
+		else
+			subq->client_addr = qstate->client_addr;
+#endif
 	}
 
 	return module_wait_subquery;
@@ -580,7 +597,8 @@ handle_event_pass(struct module_qstate* qstate, int id)
 	if(iq && iq->state == DNS64_NEW_QUERY
 		&& qstate->qinfo.qtype == LDNS_RR_TYPE_PTR
 		&& qstate->qinfo.qname_len == 74
-		&& !strcmp((char*)&qstate->qinfo.qname[64], "\03ip6\04arpa")) {
+		&& dname_subdomain_c(qstate->qinfo.qname,
+			(uint8_t*)"\03ip6\04arpa")) {
 		/* Handle PTR queries for IPv6 addresses. */
 		return handle_ipv6_ptr(qstate, id);
 	}
@@ -968,6 +986,7 @@ dns64_adjust_ptr(struct module_qstate* qstate, struct module_qstate* super)
     if(answer) {
 	    answer->rk.dname = super->qinfo.qname;
 	    answer->rk.dname_len = super->qinfo.qname_len;
+	    answer->entry.hash = rrset_key_hash(&answer->rk);
     }
 }
 

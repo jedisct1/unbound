@@ -63,6 +63,7 @@ struct cookie_secrets;
 struct fast_reload_thread;
 struct fast_reload_printq;
 struct shared_ports;
+struct rbtree_type;
 
 #include "dnstap/dnstap_config.h"
 #ifdef USE_DNSTAP
@@ -148,6 +149,8 @@ struct daemon {
 	struct acl_list* acl_interface;
 	/** TCP connection limit, limit connections from client IPs */
 	struct tcl_list* tcl;
+	/** allow proxy addr tree, allowed addresses are in the tree. */
+	struct rbtree_type* allow_proxy_tree;
 	/** local authority zones */
 	struct local_zones* local_zones;
 	/** last time of statistics printout */
@@ -247,9 +250,11 @@ void daemon_apply_cfg(struct daemon* daemon, struct config_file* cfg);
  * Setup acl list to have entries for the port list.
  * @param list: the acl interface
  * @param port_list: list of open ports, or none.
+ * @param defer_acl: if true, defer setting up socket->acl for later.
  * @return false on failure
  */
-int setup_acl_for_ports(struct acl_list* list, struct listen_port* port_list);
+int setup_acl_for_ports(struct acl_list* list, struct listen_port* port_list,
+	int defer_acl);
 
 /* setups the needed ssl contexts, fatal_exit() on any failure */
 void daemon_setup_sslctxs(struct daemon* daemon, struct config_file* cfg);

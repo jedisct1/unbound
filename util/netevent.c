@@ -926,6 +926,36 @@ static int udp_recv_needs_log(int err)
 	return 1;
 }
 
+/* Check if proxy is allowed */
+static int
+pp2_is_allowed(struct comm_point* c, struct comm_reply* rep)
+{
+	if(!c->socket) return 0; /* should not happen */
+	/* Absence of tree means every IP addr is allowed. */
+	if(!c->socket->allow_proxy_tree ||
+		allow_proxy_check_incoming_proxy(c->socket,
+			&rep->remote_addr, rep->remote_addrlen)) {
+		if(verbosity >= VERB_CLIENT) {
+			char str[128];
+			addr_to_str(&rep->remote_addr, rep->remote_addrlen,
+				str, sizeof(str));
+			verbose(VERB_CLIENT, "proxy_protocol: %s is allowed",
+				str);
+		}
+	} else {
+		if(verbosity >= VERB_ALGO) {
+			char str[128];
+			addr_to_str(&rep->remote_addr, rep->remote_addrlen,
+				str, sizeof(str));
+			verbose(VERB_ALGO, "proxy_protocol: %s is not in "
+				"allow-proxy list", str);
+		}
+		return 0;
+	}
+	return 1;
+}
+
+
 /** Parses the PROXYv2 header from buf and updates the comm_reply struct.
  *  Returns 1 on success, 0 on failure. */
 static int consume_pp2_header(struct sldns_buffer* buf, struct comm_reply* rep,
@@ -1108,10 +1138,13 @@ comm_point_udp_ancil_callback(int fd, short event, void* arg)
 			p_ancil("receive_udp on interface", &rep);
 #endif /* S_SPLINT_S */
 
-		if(rep.c->pp2_enabled && !consume_pp2_header(rep.c->buffer,
-			&rep, 0)) {
-			log_err("proxy_protocol: could not consume PROXYv2 header");
-			return;
+		if(rep.c->pp2_enabled) {
+			if(!pp2_is_allowed(rep.c, &rep))
+				continue;
+			if(!consume_pp2_header(rep.c->buffer, &rep, 0)) {
+				log_err("proxy_protocol: could not consume PROXYv2 header");
+				continue;
+			}
 		}
 		if(!rep.is_proxied) {
 			rep.client_addrlen = rep.remote_addrlen;
@@ -1182,10 +1215,13 @@ comm_point_udp_callback(int fd, short event, void* arg)
 		rep.srctype = 0;
 		rep.is_proxied = 0;
 
-		if(rep.c->pp2_enabled && !consume_pp2_header(rep.c->buffer,
-			&rep, 0)) {
-			log_err("proxy_protocol: could not consume PROXYv2 header");
-			return;
+		if(rep.c->pp2_enabled) {
+			if(!pp2_is_allowed(rep.c, &rep))
+				continue;
+			if(!consume_pp2_header(rep.c->buffer, &rep, 0)) {
+				log_err("proxy_protocol: could not consume PROXYv2 header");
+				continue;
+			}
 		}
 		if(!rep.is_proxied) {
 			rep.client_addrlen = rep.remote_addrlen;
@@ -1645,6 +1681,27 @@ doq_send_version_negotiation(struct comm_point* c, struct doq_pkt_addr* paddr,
 	sldns_buffer_set_position(c->doq_socket->pkt_buf, ret);
 	sldns_buffer_flip(c->doq_socket->pkt_buf);
 	doq_send_pkt(c, paddr, 0);
+}
+
+/** See if the doq_conn object has the remote address and dcid */
+static int
+doq_conn_has_addr_dcid(struct doq_conn* conn, struct doq_addr_storage* addr,
+	socklen_t addrlen, struct doq_addr_storage* localaddr,
+	socklen_t localaddrlen, int ifindex, const uint8_t* dcid,
+	size_t dcidlen)
+{
+	struct doq_conn key;
+	memset(&key.node, 0, sizeof(key.node));
+	key.node.key = &key;
+	memmove(&key.key.paddr.addr, addr, addrlen);
+	key.key.paddr.addrlen = addrlen;
+	memmove(&key.key.paddr.localaddr, localaddr, localaddrlen);
+	key.key.paddr.localaddrlen = localaddrlen;
+	key.key.paddr.ifindex = ifindex;
+	key.key.dcid = (void*)dcid;
+	key.key.dcidlen = dcidlen;
+
+	return (doq_conn_cmp(conn, &key) == 0);
 }
 
 /** Find the doq_conn object by remote address and dcid */
@@ -2803,6 +2860,18 @@ doq_server_socket_delete(struct doq_server_socket* doq_socket)
 	free(doq_socket);
 }
 
+/** see if the doq conn matches the repinfo */
+static int
+doq_matches_repinfo(struct doq_conn* conn, struct comm_reply* repinfo)
+{
+	struct doq_conn_key key;
+	doq_conn_key_from_repinfo(&key, repinfo);
+	return doq_conn_has_addr_dcid(conn, &key.paddr.addr,
+		key.paddr.addrlen, &key.paddr.localaddr,
+		key.paddr.localaddrlen, key.paddr.ifindex, key.dcid,
+		key.dcidlen);
+}
+
 /** find repinfo in the doq table */
 static struct doq_conn*
 doq_lookup_repinfo(struct doq_table* table, struct comm_reply* repinfo)
@@ -2828,10 +2897,11 @@ doq_lookup_repinfo(struct doq_table* table, struct comm_reply* repinfo)
 /** doq find connection and stream. From inside callbacks from worker. */
 static int
 doq_lookup_conn_stream(struct comm_reply* repinfo, struct comm_point* c,
-	struct doq_conn** conn, struct doq_stream** stream)
+	struct doq_conn** conn, struct doq_stream** stream, int checkclose)
 {
 	log_assert(c->doq_socket);
-	if(c->doq_socket->current_conn) {
+	if(c->doq_socket->current_conn &&
+		doq_matches_repinfo(c->doq_socket->current_conn, repinfo)) {
 		*conn = c->doq_socket->current_conn;
 	} else {
 		*conn = doq_lookup_repinfo(c->doq_socket->table, repinfo);
@@ -2856,7 +2926,7 @@ doq_lookup_conn_stream(struct comm_reply* repinfo, struct comm_point* c,
 		}
 		return 0;
 	}
-	if((*stream)->is_closed) {
+	if(checkclose && (*stream)->is_closed) {
 		/* stream is closed, ignore reply or drop */
 		if(!c->doq_socket->current_conn) {
 			/* Not inside callbacks, we have our own lock on conn.
@@ -2868,6 +2938,25 @@ doq_lookup_conn_stream(struct comm_reply* repinfo, struct comm_point* c,
 	return 1;
 }
 
+/** doq remove mesh state from stream */
+void doq_find_stream_remove_mesh_state(struct comm_reply* repinfo)
+{
+	struct doq_conn* conn;
+	struct doq_stream* stream;
+	log_assert(repinfo->c->type == comm_doq);
+	if(!doq_lookup_conn_stream(repinfo, repinfo->c, &conn, &stream, 0)) {
+		/* No stream, it may have been removed. */
+		return;
+	}
+	doq_stream_remove_mesh_state(stream);
+	if(!repinfo->c->doq_socket->current_conn ||
+		repinfo->c->doq_socket->current_conn != conn) {
+		/* Not inside callbacks, we have our own lock on conn.
+		 * Release it. */
+		lock_basic_unlock(&conn->lock);
+	}
+}
+
 /** doq send a reply from a comm reply */
 static void
 doq_socket_send_reply(struct comm_reply* repinfo)
@@ -2875,7 +2964,7 @@ doq_socket_send_reply(struct comm_reply* repinfo)
 	struct doq_conn* conn;
 	struct doq_stream* stream;
 	log_assert(repinfo->c->type == comm_doq);
-	if(!doq_lookup_conn_stream(repinfo, repinfo->c, &conn, &stream)) {
+	if(!doq_lookup_conn_stream(repinfo, repinfo->c, &conn, &stream, 1)) {
 		verbose(VERB_ALGO, "doq: send_reply but %s is gone",
 			(conn?"stream":"connection"));
 		/* No stream, it may have been closed. */
@@ -2884,7 +2973,8 @@ doq_socket_send_reply(struct comm_reply* repinfo)
 	}
 	if(!doq_stream_send_reply(conn, stream, repinfo->c->buffer))
 		doq_stream_close(conn, stream, 1);
-	if(!repinfo->c->doq_socket->current_conn) {
+	if(!repinfo->c->doq_socket->current_conn ||
+		repinfo->c->doq_socket->current_conn != conn) {
 		/* Not inside callbacks, we have our own lock on conn.
 		 * Release it. */
 		doq_done_with_conn_cb(repinfo->c, conn);
@@ -2906,14 +2996,15 @@ doq_socket_drop_reply(struct comm_reply* repinfo)
 	struct doq_conn* conn;
 	struct doq_stream* stream;
 	log_assert(repinfo->c->type == comm_doq);
-	if(!doq_lookup_conn_stream(repinfo, repinfo->c, &conn, &stream)) {
+	if(!doq_lookup_conn_stream(repinfo, repinfo->c, &conn, &stream, 1)) {
 		verbose(VERB_ALGO, "doq: drop_reply but %s is gone",
 			(conn?"stream":"connection"));
 		/* The connection or stream is already gone. */
 		return;
 	}
 	doq_stream_close(conn, stream, 1);
-	if(!repinfo->c->doq_socket->current_conn) {
+	if(!repinfo->c->doq_socket->current_conn ||
+		repinfo->c->doq_socket->current_conn != conn) {
 		/* Not inside callbacks, we have our own lock on conn.
 		 * Release it. */
 		doq_done_with_conn_cb(repinfo->c, conn);
@@ -3038,7 +3129,8 @@ comm_point_slow_accept(struct comm_point* c, int msec)
 }
 
 int comm_point_perform_accept(struct comm_point* c,
-	struct sockaddr_storage* addr, socklen_t* addrlen)
+	struct sockaddr_storage* addr, socklen_t* addrlen,
+	struct tcl_addr** hdl_tcl_addr)
 {
 	int new_fd;
 	*addrlen = (socklen_t)sizeof(*addr);
@@ -3123,15 +3215,23 @@ int comm_point_perform_accept(struct comm_point* c,
 			*addrlen);
 		return -1;
 	}
-	if(c->tcp_conn_limit && c->type == comm_tcp_accept) {
-		c->tcl_addr = tcl_addr_lookup(c->tcp_conn_limit, addr, *addrlen);
-		if(!tcl_new_connection(c->tcl_addr)) {
+	if(c->tcp_conn_limit && c->type == comm_tcp_accept && hdl_tcl_addr) {
+		/* put the per-netblock TCP-connection-limit handle on the handler so that
+		 * comm_point_close() on the handler decrements the count on close */
+		struct tcl_addr* ta;
+		ta = tcl_addr_lookup(c->tcp_conn_limit, addr, *addrlen);
+		if(!tcl_new_connection(ta)) {
 			if(verbosity >= 3)
 				log_err_addr("accept rejected",
 				"connection limit exceeded", addr, *addrlen);
 			sock_close(new_fd);
+			*hdl_tcl_addr = NULL;
 			return -1;
 		}
+		*hdl_tcl_addr = ta;
+	} else {
+		if(hdl_tcl_addr)
+			*hdl_tcl_addr = NULL;
 	}
 #ifndef HAVE_ACCEPT4
 	fd_set_nonblock(new_fd);
@@ -3363,7 +3463,7 @@ comm_point_tcp_accept_callback(int fd, short event, void* arg)
 	log_assert(fd != -1);
 	(void)fd;
 	new_fd = comm_point_perform_accept(c, &c_hdl->repinfo.remote_addr,
-		&c_hdl->repinfo.remote_addrlen);
+		&c_hdl->repinfo.remote_addrlen, &c_hdl->tcl_addr);
 	if(new_fd == -1) {
 #ifdef HAVE_NGHTTP2
 		if(c_hdl->type == comm_http && c_hdl->h2_session)
@@ -3371,10 +3471,6 @@ comm_point_tcp_accept_callback(int fd, short event, void* arg)
 #endif
 		return;
 	}
-	/* move per-netblock TCP-connection-limit handle to the handler so that
-	 * comm_point_close() on the handler decrements the count on close */
-	c_hdl->tcl_addr = c->tcl_addr;
-	c->tcl_addr = NULL;
 	/* Copy remote_address to client_address.
 	 * Simplest way/time for streams to do that. */
 	c_hdl->repinfo.client_addrlen = c_hdl->repinfo.remote_addrlen;
@@ -3827,6 +3923,8 @@ ssl_handle_read(struct comm_point* c)
 			return 0;
 		}
 		sldns_buffer_flip(c->buffer);
+		if(!pp2_is_allowed(c, &c->repinfo))
+			return 0;
 		if(!consume_pp2_header(c->buffer, &c->repinfo, 1)) {
 			log_err_addr("proxy_protocol: could not consume "
 				"PROXYv2 header", "", &c->repinfo.remote_addr,
@@ -4205,6 +4303,8 @@ comm_point_tcp_handle_read(int fd, struct comm_point* c, int short_ok)
 			return 0;
 		}
 		sldns_buffer_flip(c->buffer);
+		if(!pp2_is_allowed(c, &c->repinfo))
+			return 0;
 		if(!consume_pp2_header(c->buffer, &c->repinfo, 1)) {
 			log_err_addr("proxy_protocol: could not consume "
 				"PROXYv2 header", "", &c->repinfo.remote_addr,
@@ -5037,6 +5137,10 @@ http_process_initial_header(struct comm_point* c)
 	} else if(strncasecmp(line, "Transfer-Encoding: chunked", 19+7) == 0) {
 		c->tcp_byte_count = 0;
 		c->http_is_chunked = 1;
+	} else if(strncasecmp(line, "ETag: ", 6) == 0) {
+		if (strlen(line + 6) < sizeof(c->etag)) {
+			strlcpy(c->etag, line + 6, sizeof(c->etag));
+		}
 	} else if(line[0] == 0) {
 		/* end of initial headers */
 		c->http_in_headers = 0;
@@ -6312,8 +6416,8 @@ comm_point_create_http_handler(struct comm_base *base,
 
 	c->http_min_version = http_version_2;
 	c->http2_stream_max_qbuffer_size = bufsize;
-	if(harden_large_queries && bufsize > 512)
-		c->http2_stream_max_qbuffer_size = 512;
+	if(harden_large_queries && bufsize > NORMAL_UDP_SIZE)
+		c->http2_stream_max_qbuffer_size = NORMAL_UDP_SIZE;
 	c->http2_max_streams = http_max_streams;
 	if(!(c->http_endpoint = strdup(http_endpoint))) {
 		log_err("could not strdup http_endpoint");
@@ -6581,6 +6685,7 @@ comm_point_create_http_out(struct comm_base *base, size_t bufsize,
 	c->http_in_chunk_headers = 0;
 	c->http_is_chunked = 0;
 	c->http_temp = temp;
+	c->etag[0] = 0;
 #ifdef USE_MSG_FASTOPEN
 	c->tcp_do_fastopen = 1;
 #endif
@@ -6970,6 +7075,43 @@ comm_point_drop_reply(struct comm_reply* repinfo)
 #endif
 	}
 	reclaim_tcp_handler(repinfo->c);
+}
+
+int comm_point_is_drop(struct comm_reply* repinfo)
+{
+	if(!repinfo)
+		return 0;
+	if(repinfo->c->type == comm_udp)
+		return 0;
+	if(repinfo->c->tcp_req_info)
+		return repinfo->c->tcp_req_info->is_drop;
+	if(repinfo->c->type == comm_http) {
+		if(repinfo->c->h2_session)
+			return repinfo->c->h2_session->is_drop;
+		/* Check c.fd to see if the comm point is closed. */
+#ifdef HAVE_NGTCP2
+	} else if(repinfo->c->doq_socket) {
+		struct doq_conn* conn;
+		struct doq_stream* stream;
+		int stream_is_closed;
+		if(!doq_lookup_conn_stream(repinfo, repinfo->c, &conn, &stream, 1))
+			/* The connection or stream is gone. */
+			return 1;
+		stream_is_closed = stream->is_closed;
+		if(!repinfo->c->doq_socket->current_conn ||
+			repinfo->c->doq_socket->current_conn != conn) {
+			/* Not inside callbacks, we have our own lock on conn.
+			 * Release it. */
+			lock_basic_unlock(&conn->lock);
+		}
+		if(stream_is_closed)
+			return 1;
+#endif
+	}
+	/* comm_point_close sets the fd to -1. */
+	if(repinfo->c->fd == -1)
+		return 1;
+	return 0;
 }
 
 void

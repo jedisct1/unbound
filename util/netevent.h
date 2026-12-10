@@ -118,6 +118,9 @@ typedef int comm_point_callback_type(struct comm_point*, void*, int,
 /** for doq, the maximum dcid length, in ngtcp2 it is 20. */
 #define DOQ_MAX_CIDLEN 24
 
+/** Size of an UDP datagram */
+#define NORMAL_UDP_SIZE	512 /* bytes */
+
 /**
  * A communication point dispatcher. Thread specific.
  */
@@ -283,6 +286,8 @@ struct comm_point {
 	struct sldns_buffer* http_temp;
 	/** http stored content in buffer */
 	size_t http_stored;
+	/** http Entity-Tag */
+	char etag[128];
 	/* -------- HTTP/2 ------- */
 	/** http2 session */
 	struct http2_session* h2_session;
@@ -734,6 +739,9 @@ void comm_point_send_reply(struct comm_reply* repinfo);
  */
 void comm_point_drop_reply(struct comm_reply* repinfo);
 
+/** If the reply has been dropped, the comm point is closed. */
+int comm_point_is_drop(struct comm_reply* repinfo);
+
 /**
  * Send an udp message over a commpoint.
  * @param c: commpoint to send it from.
@@ -862,12 +870,14 @@ void comm_signal_delete(struct comm_signal* comsig);
  * @param c: commpoint with accept fd.
  * @param addr: remote end returned here.
  * @param addrlen: length of remote end returned here.
+ * @param hdl_tcl_addr: the place for the tcp connection limit handle.
  * @return new fd, or -1 on error.
  *	if -1, error message has been printed if necessary, simply drop
  *	out of the reading handler.
  */
 int comm_point_perform_accept(struct comm_point* c,
-	struct sockaddr_storage* addr, socklen_t* addrlen);
+	struct sockaddr_storage* addr, socklen_t* addrlen,
+	struct tcl_addr** hdl_tcl_addr);
 
 /**** internal routines ****/
 
@@ -1135,6 +1145,10 @@ void doq_send_pkt(struct comm_point* c, struct doq_pkt_addr* paddr,
 
 /** doq timer callback function. */
 void doq_timer_cb(void* arg);
+
+/** Find and lock doq connection and remove mesh state from the stream
+ * (found by id).*/
+void doq_find_stream_remove_mesh_state(struct comm_reply* repinfo);
 
 /** tcp read again callback function. For tcp req info listen. */
 void tcp_read_again_cb(void* arg);

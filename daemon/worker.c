@@ -95,8 +95,6 @@
 #include "winrc/win_svc.h"
 #endif
 
-/** Size of an UDP datagram */
-#define NORMAL_UDP_SIZE	512 /* bytes */
 /** ratelimit for error responses */
 #define ERROR_RATELIMIT 100 /* qps */
 
@@ -530,6 +528,10 @@ worker_handle_control_cmd(struct tube* ATTR_UNUSED(tube), uint8_t* msg,
 		break;
 	case worker_cmd_reload_poll:
 		verbose(VERB_ALGO, "got control cmd reload_poll");
+		if(worker->daemon->fast_reload_drop_mesh) {
+			verbose(VERB_ALGO, "worker: drop mesh queries after reload");
+			mesh_delete_all(worker->env.mesh);
+		}
 		fast_reload_worker_pickup_changes(worker);
 		worker_send_reload_ack(worker);
 		break;
@@ -1540,6 +1542,7 @@ worker_handle_request(struct comm_point* c, void* arg, int error,
 				repinfo->client_addrlen);
 			if(check_result.value != -1) {
 				query_error(c->buffer, check_result.value, 0);
+				sldns_buffer_copy(c->dnscrypt_buffer, c->buffer);
 				return 1;
 			}
 			comm_point_drop_reply(repinfo);
@@ -2581,6 +2584,9 @@ void worker_stats_clear(struct worker* worker)
 {
 	server_stats_init(&worker->stats, worker->env.cfg);
 	mesh_stats_clear(worker->env.mesh);
+#ifdef USE_DNSTAP
+	worker->dtenv.congestion_count = 0;
+#endif
 	worker->back->unwanted_replies = 0;
 	worker->back->num_tcp_outgoing = 0;
 	worker->back->num_udp_outgoing = 0;

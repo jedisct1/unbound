@@ -1,3 +1,223 @@
+9 December 2026: Yorgos
+	- Release of 1.26.3 with the following security fixes.
+	- Fix CVE-2026-129515, Crash on empty CNAME RRset on ANY and RRSIG
+	  queries. Thanks to Yuheng Zhang and Jianjun Chen (Tsinghua
+	  University) for the report.
+	- Fix CVE-2026-129554, Possible heap use-after-free when a client
+	  query over a stream transport is jostled out. Thanks to Kenichi
+	  Suzuki (Internet Initiative Japan Inc.) for the report. Thanks to
+	  JPCERT/CC for the coordination.
+	- Fix CVE-2026-131913, CONNECTION_CLOSE with empty reason crashes the
+	  DNS-over-QUIC logging path at verbosity 3 and above. Thanks to Yuqi
+	  Qiu and Xiang Li (Nankai University, AOSP Lab) for the report.
+	- Fix CVE-2026-133557, Possible arbitrary code execution via the
+	  DNS-over-QUIC acknowledgment callback. Thanks to OpenAI Security
+	  Research for the report. Thanks to huhpn (Independent Security
+	  Researcher) for the report. Thanks to Ben Morris (Anthropic) for
+	  the report.
+	- Fix CVE-2026-133569, Possible arbitrary code execution when jostling
+	  a DNS-over-QUIC stream. Thanks to Adel Karimi (Perplexity) for the
+	  report. Thanks to OpenAI Security Research for the report.
+	- Fix CVE-2026-133572, Leak of uninitialized heap memory on the
+	  cleartext error path of DNSCrypt processing. Thanks to Dubh3 for
+	  the report.
+	- Fix CVE-2026-134904, Possible crash when combining fast_reload,
+	  respip and tags. Thanks to Qifan Zhang (Palo Alto Networks) for the
+	  report. Thanks to Yuqi Qiu and Xiang Li (Nankai University, AOSP Lab)
+	  for the report.
+	- Fix CVE-2026-134909, Race condition on TCP outbound traffic could
+	  lead to denial of service. Thanks to Yuqi Qiu and Xiang Li (Nankai
+	  University, AOSP Lab) for the report.
+	- Fix CVE-2026-134912, Case-sensitive comparison for DNS64 PTR
+	  query can partially deny synthesis. Thanks to Qifan Zhang (Palo Alto
+	  Networks) for the report.
+	- Fix CVE-2026-134918, Possible crash when combining fast_reload and
+	  logically malformed configuration. Thanks to Qifan Zhang (Palo Alto
+	  Networks) for the report.
+	- Fix CVE-2026-137154, Possible denial of service with
+	  tcp-connection-limit. Thanks to Qifan Zhang (Palo Alto Networks) for
+	  the report.
+	- The code repository continues with 1.26.4 under development,
+	  that includes the changes from before the 1.26.3 commits.
+	- Introduce -a to makedist.sh for pinning and checking the autoconf
+	  version when releasing.
+
+1 December 2026: Yorgos
+	- Update format for man page default values, mainly for HTML output.
+
+25 November 2026: Yorgos
+	- Merge #1557 from Konstantinos Spartalis: Close #1373: allow
+	  python and dynlib as wildcard modules in unbound-checkconf.
+	- Refresh module references on the man page.
+	- Update generated man pages.
+
+19 November 2026: Wouter
+	- Add allow-proxy: netblock config that sets what peers are
+	  allowed to use PROXYv2. This limits the proxy access to
+	  only the allowed netblocks. Thanks to Qifan Zhang from
+	  Palo Alto Networks for the report.
+	- Fix dnstap bidirectional stream handshake to have a timeout
+	  on inactivity. This stops the dnstap log stream from hanging
+	  on a stalled collector. Thanks to Qifan Zhang from Palo
+	  Alto Networks for the report.
+	- Fix to add log if a tcp channel closes with unwritten
+	  replies on it. It logs at the client info verbosity level.
+	  Thanks to Qifan Zhang from Palo Alto Networks for the report.
+
+18 November 2026: Wouter
+	- For #1558: Fix that localdata rrset ttl is correct. Fix that
+	  cache reply ttl is correct. log testframe cachedb store ttl.
+
+17 November 2026: Wouter
+	- Fix #1554: configure's pthread_setname_np variant checks are
+	  compile-only and can select the nonexistent FreeBSD
+	  pthread_set_name_np on glibc.
+	- make depend.
+	- Merge #1555 from ligurio: Add CIFuzz GitHub Actions
+	  workflow.
+	- Fix #1556 dns64 + subnetcache: dns64's internal A subquery
+	  is sent without the client subnet, poisoning the global
+	  cache with resolver-region answers.
+
+16 November 2026: Wouter
+	- Fix #1551 Building with --without-pthreads does not work
+	  on NetBSD.
+	- Merge #1552 from prthakre: fix: port-list loop, respip
+	  first-entry delete.
+	- Merge #1553 from prthakre: fix: use an IPv4/IPv6 union
+	  for address tree.
+
+13 November 2026: Wouter
+	- Fix #1549: [FR] Counter for dropped DNSTAP messages.
+	  This adds num.dnstap_congestion_drop to the statistics.
+
+12 November 2026: Yorgos
+	- Update common.sh to version 8; adding get_pre.
+
+10 November 2026: Wouter
+	- iana portlist update.
+
+5 November 2026: Wouter
+	- Fix handling of SOA probe reply for secondary zone transfer
+	  that contains an extended label type. Thanks to Qifan Zhang
+	  from Palo Alto Networks for the report.
+
+3 November 2026: Wouter
+	- iana portlist update.
+	- Fix to remove too large glue amount with the scrubber from
+	  incoming upstream responses. Thanks to Liwen Xu from ETH
+	  Zurich for the report.
+	- Fix to limit the number of ns and address records that are
+	  used in a delegation point. Thanks to Toshifumi Sakaguchi
+	  for the report.
+	- Add configuration options scrub-glue-count: 100,
+	  delegpt-max-addr: 100, delegpt-max-ns: 20 to set the
+	  limits on the glue RR count, and delegation point number of
+	  addresses and nameserver names.
+	- Change to iter-scrub-glue-count: 100 to match others.
+
+26 October 2026: Yorgos
+	- Merge #1541 from Georg Haas: doc: example.conf: add example to
+	  listen on link local IPv6 addresses.
+
+22 October 2026: Wouter
+	- Fix readthedocs status badge in the readme.
+
+21 October 2026: Wouter
+	- Release of 1.26.2 with the following security fixes.
+	- Fix CVE-2026-97206, DoQ path-migration can lead to use-after-free on
+	  multi-threaded deployments. Thanks to Kunta Chu and Jianjun Chen
+	  from Tsinghua University for the report.
+	- Fix CVE-2026-50106, Possible insecure NXDOMAIN for non-existing
+	  records under a configured island trust anchor underneath an
+	  insecure parent. Thanks to Qifan Zhang from Palo Alto Networks
+	  for the report.
+	- Fix CVE-2026-96405, Aggregate DNS name chained pointer decompression
+	  work leads to degradation of service. Thanks to Yuheng Zhang
+	  (Tsinghua University and Jingxian Technology Co., Ltd.), Jianjun
+	  Chen (Tsinghua University), Zihan Wang (Z.AI Co., Ltd.) and Kaiwen
+	  Shen (CloudItera) for the report.
+	- Fix CVE-2026-109125, Possible cache poisoning vulnerability via
+	  a cache side-channel exposed by 'unwanted-reply-threshold'. Thanks
+	  to TaoFei Guo (Peking University), and Yang Luo and JianJun Chen
+	  (Tsinghua University) for the report.
+	- Fix CVE-2026-35501, Bypass of a configured island trust anchor
+	  underneath an insecure parent from an attacker-controlled NSEC
+	  record. Thanks to Qifan Zhang from Palo Alto Networks for the
+	  report.
+	- The code repository continues with 1.26.3 under development,
+	  that includes the changes from before the 1.26.2 commits.
+	- Unit test for CVE-2026-50106.
+	- Unit test for CVE-2026-35501.
+	- Fix dynlibmod test for inplace callback termination.
+	- Fix unit test to silence validator module warnings.
+	- Fix header comments for outnet_comm_point_for_http for etag.
+
+20 October 2026: Willem
+	- Merge #1539: Send along ETag with auth zone xfrs over http(s),
+	  so Unbound will not fetch the whole zone every refresh time,
+	  but only when it has changed.
+
+20 October 2026: Wouter
+	- Merge #1534: unbound-checkconf reads config, but zonefiles
+	  are read with an option, '-a'. This speeds up the checkconf
+	  before server start in the presence of large zone files.
+	  And it is similar to how nsd-checkconf behaves.
+	- Fix testbound so that it does not reference an already
+	  deleted pending packet, but its packet contents, when
+	  removing from the pending list.
+	- Fix to remove debug print from unit test.
+	- Fix testbound to free reference pending packet.
+
+20 October 2026: Yorgos
+	- Add CONTRIBUTING.md, similar to other NLnet Labs projects.
+	- Merge #1536: Better documentation and warning message for no
+	  configured trust anchors.
+	- Terminate inplace callback progression if one of them errors out;
+	  suggestion by Rio Fujita.
+
+19 October 2026: Wouter
+	- Merge #1528 from Ar-maan05: Fix NSEC at apex detection for
+	  short type bitmaps.
+	- Merge #1531 from nshopik: Fix dnstap queue registration race
+	  between worker threads.
+	- Merge #1532 from Ar-maan05: Fix packet position after a
+	  short RRSIG in pkt_rrsig_covered.
+
+16 October 2026: Wouter
+	- Fix unit test for root_zonemd with updated root key.
+
+13 October 2026: Wouter
+	- Fix dns64 synthesis and cache with subnet module enabled.
+	  The subnet module stopped a cache store, that caused later
+	  dns64 replies to have a nodata answer for the AAAA.
+
+13 October 2026: Yorgos
+	- Fix #1526: Root Server h.root-servers.net has been included for Zone
+	  Transfer Service by including it in the example configuration.
+
+2 October 2026: Yorgos
+	- Document libunbound's context lifetime during an async callback.
+	  Thanks to Omar Mousa for the suggestion.
+
+28 September 2026: Wouter
+	- Fix to log the errno for trust anchor write close fail.
+	- Merge #1518 from nshopik: rrset: rehash copies after
+	  changing the key.
+	- Fix to allow for large (64Kb) packets with testbound.
+
+22 September 2026: Yorgos
+	- Fix #1514: [FR] do-not-query-localhost is not including
+	  0.0.0.0/8 and ‘::’ in the man page.
+	- Fix #1513: [FR] Size of harden-large-queries in the man page.
+	- Move NORMAL_UDP_SIZE around.
+	- Clarify man page text for harden-short-bufsize.
+	- Update generated man pages.
+
+21 September 2026: Yorgos
+	- Merge #1510 from Andy Warner: Move unlink of temp file to before
+	  fatal exit.
+
 16 September 2026: Wouter
 	- Release of 1.26.1 with the following security fixes.
 	- Fix CVE-2026-81642, Heap buffer overflow and possible Remote Code

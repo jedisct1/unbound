@@ -55,6 +55,7 @@ server:
 	# interface: 192.0.2.154
 	# interface: 192.0.2.154@5003
 	# interface: 2001:db8::5
+	# interface: fe80::1%eth0
 	# interface: eth0@5003
 
 	# enable this feature to copy the source address of queries to reply.
@@ -208,6 +209,18 @@ server:
 
 	# Limit on number of DNSSEC hash attempts for a query.
 	# val-hash-attempts: 32
+
+	# Limit on number of glue RRs in a response. Protects against too
+	# much work on the response.
+	# iter-scrub-glue-count: 100
+
+	# Max number of addresses in a delegation point. Protects against
+	# too much work to loop over them.
+	# delegpt-max-addr: 100
+
+	# Max number of nameserver names in a delegation point. Protects
+	# against too much work to loop over them.
+	# delegpt-max-ns: 20
 
 	# msec for waiting for an unknown server to reply.  Increase if you
 	# are behind a slow satellite link, to eg. 1128.
@@ -672,6 +685,7 @@ server:
 	# most modules have to be listed at the beginning of the line,
 	# except cachedb(just before iterator), and python (at the beginning,
 	# or, just before the iterator).
+	# Note that validator needs configured trust-anchors to be of any use.
 	# module-config: "validator iterator"
 
 	# File with trusted keys, kept up-to-date using RFC5011 probes,
@@ -1046,6 +1060,10 @@ server:
 	# expect PROXYv2. For UDP and TCP/TLS interfaces.
 	# proxy-protocol-port: portno for each of the port numbers.
 
+	# Allowed proxy senders. Without an allow-proxy option, any IP address
+	# is allowed. This is the outer, proxy source address.
+	# allow-proxy: 192.0.2.0/24
+
 	# DNS64 prefix. Must be specified when DNS64 is use.
 	# Enable dns64 in module-config.  Used to synthesize IPv6 from IPv4.
 	# dns64-prefix: 64:ff9b::0/96
@@ -1279,6 +1297,7 @@ remote-control:
 #	primary: 199.7.91.13          # d.root-servers.net
 #	primary: 192.5.5.241          # f.root-servers.net
 #	primary: 192.112.36.4         # g.root-servers.net
+#	primary: 198.97.190.53        # h.root-servers.net
 #	primary: 193.0.14.129         # k.root-servers.net
 #	primary: 192.0.47.132         # xfr.cjr.dns.icann.org
 #	primary: 192.0.32.132         # xfr.lax.dns.icann.org
@@ -1287,6 +1306,7 @@ remote-control:
 #	primary: 2001:500:2d::d       # d.root-servers.net
 #	primary: 2001:500:2f::f       # f.root-servers.net
 #	primary: 2001:500:12::d0d     # g.root-servers.net
+#	primary: 2001:500:1::53       # h.root-servers.net
 #	primary: 2001:7fd::1          # k.root-servers.net
 #	primary: 2620:0:2830:202::132 # xfr.cjr.dns.icann.org
 #	primary: 2620:0:2d0:202::132  # xfr.lax.dns.icann.org

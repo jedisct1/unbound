@@ -211,6 +211,7 @@ extern struct config_parser_state* cfg_parser;
 %token VAR_INTERFACE_ACTION VAR_INTERFACE_VIEW VAR_INTERFACE_TAG
 %token VAR_INTERFACE_TAG_ACTION VAR_INTERFACE_TAG_DATA
 %token VAR_QUIC_PORT VAR_QUIC_SIZE
+%token VAR_ALLOW_PROXY
 %token VAR_PROXY_PROTOCOL_PORT VAR_STATISTICS_INHIBIT_ZERO
 %token VAR_HARDEN_UNKNOWN_ADDITIONAL VAR_DISABLE_EDNS_DO VAR_CACHEDB_NO_STORE
 %token VAR_LOG_DESTADDR VAR_CACHEDB_CHECK_WHEN_SERVE_EXPIRED
@@ -220,7 +221,8 @@ extern struct config_parser_state* cfg_parser;
 %token VAR_MAX_GLOBAL_QUOTA VAR_HARDEN_UNVERIFIED_GLUE VAR_LOG_TIME_ISO
 %token VAR_VAL_VALIDATION_ATTEMPTS VAR_VAL_HASH_ATTEMPTS
 %token VAR_ITER_SCRUB_PROMISCUOUS VAR_LOG_THREAD_ID
-%token VAR_HARDEN_CNAME_FOLLOW
+%token VAR_HARDEN_CNAME_FOLLOW VAR_ITER_SCRUB_GLUE_COUNT VAR_DELEGPT_MAX_ADDR
+%token VAR_DELEGPT_MAX_NS
 
 %%
 toplevelvars: /* empty */ | toplevelvars toplevelvar ;
@@ -357,7 +359,7 @@ content_server: server_num_threads | server_verbosity | server_port |
 	server_tcp_reuse_timeout | server_tcp_auth_query_timeout |
 	server_quic_port | server_quic_size |
 	server_interface_automatic_ports | server_ede |
-	server_dns_error_reporting |
+	server_dns_error_reporting | server_allow_proxy |
 	server_proxy_protocol_port | server_statistics_inhibit_zero |
 	server_harden_unknown_additional | server_disable_edns_do |
 	server_log_destaddr | server_cookie_secret_file |
@@ -365,7 +367,8 @@ content_server: server_num_threads | server_verbosity | server_port |
 	server_val_validation_attempts |
 	server_val_hash_attempts | server_iter_scrub_rrsig |
 	server_harden_unverified_glue | server_log_time_iso | server_iter_scrub_promiscuous |
-	server_harden_cname_follow
+	server_harden_cname_follow | server_iter_scrub_glue_count |
+	server_delegpt_max_addr | server_delegpt_max_ns
 	;
 stub_clause: stubstart contents_stub
 	{
@@ -3118,6 +3121,13 @@ server_proxy_protocol_port: VAR_PROXY_PROTOCOL_PORT STRING_ARG
 			yyerror("out of memory");
 	}
 	;
+server_allow_proxy: VAR_ALLOW_PROXY STRING_ARG
+	{
+		OUTYY(("P(server_allow_proxy:%s)\n", $2));
+		if(!cfg_strlist_insert(&cfg_parser->cfg->allow_proxy, $2))
+			yyerror("out of memory");
+	}
+	;
 stub_name: VAR_NAME STRING_ARG
 	{
 		OUTYY(("P(name:%s)\n", $2));
@@ -4304,6 +4314,33 @@ server_val_hash_attempts: VAR_VAL_HASH_ATTEMPTS STRING_ARG
 		if(atoi($2) == 0 && strcmp($2, "0") != 0)
 			yyerror("number expected");
 		else cfg_parser->cfg->val_hash_attempts = atoi($2);
+		free($2);
+	}
+	;
+server_iter_scrub_glue_count: VAR_ITER_SCRUB_GLUE_COUNT STRING_ARG
+	{
+		OUTYY(("P(server_iter_scrub_glue_count:%s)\n", $2));
+		if(atoi($2) == 0 && strcmp($2, "0") != 0)
+			yyerror("number expected");
+		else cfg_parser->cfg->iter_scrub_glue_count = atoi($2);
+		free($2);
+	}
+	;
+server_delegpt_max_addr: VAR_DELEGPT_MAX_ADDR STRING_ARG
+	{
+		OUTYY(("P(server_delegpt_max_addr:%s)\n", $2));
+		if(atoi($2) == 0 && strcmp($2, "0") != 0)
+			yyerror("number expected");
+		else cfg_parser->cfg->delegpt_max_addr = atoi($2);
+		free($2);
+	}
+	;
+server_delegpt_max_ns: VAR_DELEGPT_MAX_NS STRING_ARG
+	{
+		OUTYY(("P(server_delegpt_max_ns:%s)\n", $2));
+		if(atoi($2) == 0 && strcmp($2, "0") != 0)
+			yyerror("number expected");
+		else cfg_parser->cfg->delegpt_max_ns = atoi($2);
 		free($2);
 	}
 	;

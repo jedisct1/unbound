@@ -134,8 +134,8 @@ respip_sockaddr_delete(struct respip_set* set, struct resp_addr* node)
 	lock_rw_destroy(&node->lock);
 	(void)rbtree_delete(&set->ip_tree, node);
 	/* no free'ing, all allocated in region */
-	if(!prev)
-		addr_tree_init_parents((rbtree_type*)set);
+	if((rbnode_type*)prev == RBTREE_NULL)
+		addr_tree_init_parents(&set->ip_tree);
 	else
 		addr_tree_init_parents_node(&prev->node);
 }
@@ -734,6 +734,7 @@ respip_data_answer(enum respip_action action,
 	if(!new_rep)
 		return -1;
 	rp->rk.flags |= PACKED_RRSET_FIXEDTTL; /* avoid adjusting TTL */
+	rp->entry.hash = rrset_key_hash(&rp->rk);
 	new_rep->rrsets[rrset_id] = rp;
 
 	*redirect_rrsetp = rp;
@@ -828,7 +829,7 @@ populate_action_info(struct respip_action_info* actinfo,
 			log_err("out of memory");
 			return 0;
 		}
-		a->addr = raddr->node.addr;
+		memcpy(&a->addr, &raddr->node.addr, raddr->node.addrlen);
 		a->addrlen = raddr->node.addrlen;
 		a->net = raddr->node.net;
 		actinfo->addrinfo = a;
@@ -996,7 +997,9 @@ respip_rewrite_reply(const struct query_info* qinfo,
 						else
 							addr_to_str(&ss, ss_len, ip, sizeof(ip));
 						dname_str(qinfo->qname, qn);
-						addr_to_str(&raddr->node.addr,
+						addr_to_str(
+							(struct sockaddr_storage*)
+							&raddr->node.addr,
 							raddr->node.addrlen,
 							nm, sizeof(nm));
 						verbose(VERB_ALGO, "respip: rpz: response-ip trigger %s/%d on %s %s with action %s", nm, raddr->node.net, qn, ip, rpz_action_to_string(respip_action_to_rpz_action(action)));
